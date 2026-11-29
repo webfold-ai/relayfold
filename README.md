@@ -1,78 +1,59 @@
 # relayfold
 
-The data plane of a reverse proxy, in Rust: **temporal relationships**, **load balancing and
-health**, a **fleet-management control plane**, a **crash-isolated agent protocol**, and the
-**config converters** and **Helm chart** to deploy it.
+A Rust workspace of building blocks for a reverse proxy: upstream selection with health checks, time-aware access relationships, a fleet control plane, a crash-isolated plugin protocol, config converters and a Helm chart.
 
-## Why this instead of the obvious alternative
+## Status
 
-nginx, HAProxy and Envoy are excellent at forwarding traffic and are what most deployments run.
-What they are not is a **library**: you configure them with files, and you cannot ask them a
-question from your own process. The moment a proxy is part of a system — not a web server in
-front of a web server — you start needing things a config file cannot give you:
+Research preview, version 0.1.0. There is no release yet; use the crates by path or git revision. The core crate forwards no HTTP traffic. A standalone proxy binary exists in `relayfold-helm/proxy-runtime/` for the Helm chart to deploy. This README change did not build or run anything (not verified).
 
-| what you would otherwise build | what you use here |
-|---|---|
-| "may this subject do this to that object, and did it hold last Tuesday?" | `relayfold`: Zanzibar-style relationships with a validity window and a reason |
-| "which upstream, and is it healthy right now?" | `relayfold`: consistent-hash selection, weighted policies, active + passive health estimation |
-| "register this instance, push it a config, know who is alive" | `relayfold-control`: a signed, audited, compacted control plane |
-| "run the security check in a process that can crash" | `relayfold-agents`: an agent protocol over a socket, so a bad agent cannot take the data plane down |
-| "convert our nginx config" | `relayfold-convert`: nginx and HAProxy parsers that emit the route format |
-| "deploy it" | `relayfold-helm`: a real Helm chart plus a standalone proxy binary |
+## What it does
 
-Two properties the alternatives do not give you:
+A reverse proxy forwards requests. nginx, HAProxy and Envoy do that well, but you configure them with files and cannot ask them questions from your own program. relayfold is a set of libraries that you call from your own program instead.
 
-1. **The relationships are temporal and carry a reason.** A relation is invalidated, not
-   deleted, and every edge has a context and a weight. A store that forgets a superseded fact
-   cannot answer "what did we think last Tuesday", and a fact that was extracted by a pipeline
-   needs somewhere to put *why* it was extracted.
-2. **The control plane is auditable and refuses.** Every call is signed, the enrollment
-   allowlist is closed by default, refusals are durable, and the log compacts to a snapshot
-   that is verified against the tail on open. A config push is signed per target and the
-   instance verifies it.
+- **`relayfold`**: chooses an upstream for a route. It supports consistent-hash and weighted choice, and uses both active and passive health information. It also stores access relationships in the style of Google's Zanzibar paper ("may this subject do this to that object?"). Each relationship has a validity window, a reason and a weight. A relationship is marked invalid, not deleted, so you can ask what held at an earlier time.
+- **`relayfold-control`**: a control plane for a fleet of proxy instances. It registers instances, tracks heartbeats and pushes configuration. Calls are signed, the enrolment allowlist is closed by default, and the log is compacted into a snapshot that is checked when it is opened.
+- **`relayfold-agents`**: a protocol for running security checks in a separate process over a socket, so a faulty check cannot crash the proxy. It includes a Rust SDK.
+- **`relayfold-convert`**: reads nginx and HAProxy configuration and writes the relayfold YAML route format.
+- **`relayfold-bench`**: a load generator that measures latency.
+- **`relayfold-helm`**: a Helm chart, a values checker (`relayfold-chart-tool`) and the standalone proxy binary (`relayfold-proxy-runtime`).
 
-## Members
+Each member has its own README with detail.
 
-| Crate | Path | What it is |
-|---|---|---|
-| `relayfold` | [`relayfold/`](relayfold/) | Zanzibar-style temporal relationships + the load-balancing/health core |
-| `relayfold-convert` | [`relayfold-convert/`](relayfold-convert/) | nginx/HAProxy config → the relayfold YAML route format |
-| `relayfold-agents` | [`relayfold-agents/`](relayfold-agents/) | Crash-isolated external agent protocol + Rust SDK |
-| `relayfold-control` | [`relayfold-control/`](relayfold-control/) | Fleet-management control plane (registry, heartbeat, config push) |
-| `relayfold-bench` | [`relayfold-bench/`](relayfold-bench/) | Load-generation and latency harness for relayfold-based proxies |
-| `relayfold-chart-tool` | [`relayfold-helm/chart-tool/`](relayfold-helm/chart-tool/) | Validates/renders the Helm chart's values.yaml |
-| `relayfold-proxy-runtime` | [`relayfold-helm/proxy-runtime/`](relayfold-helm/proxy-runtime/) | Standalone reverse-proxy binary for the Helm chart to deploy |
-| — | [`relayfold-helm/chart/`](relayfold-helm/chart/) | The Helm chart itself (not a Rust crate) |
+## Quick start
 
-Each member keeps its own README with crate-specific detail.
-
-## Build
+From the repository's earlier README and `Cargo.toml`. Not verified.
 
 ```sh
 cargo build --workspace
+cargo test --workspace
+cargo run -p relayfold-bench --release -- / 10 8 name=host:port   # load-test a running server
 ```
 
-The workspace's git dependencies (`servelet`, `transport`, `iotadb`, `wirefold`, `apeiron`) are pinned by
-rev in each member's `Cargo.toml`, and cargo resolves the whole workspace graph, so every `cargo`
-command needs to be able to fetch them.
+The workspace depends on `servelet`, `transport`, `iotadb`, `wirefold` and `apeiron` by pinned git revision. Every `cargo` command needs network access to fetch them. `iotadb` is a private repository, so a build needs access to it.
 
-Quickstart: `cargo test --workspace`, then `cargo run -p relayfold-bench --release -- / 10 8 name=host:port`
-to load-test a running server.
-
-## Integration
-
-```toml
-[dependencies]
-relayfold = { path = "../relayfold/relayfold" }
-```
-
-or from git:
+To use the core as a library:
 
 ```toml
 [dependencies]
 relayfold = { git = "https://github.com/webfold-ai/relayfold", rev = "<pin>" }
 ```
 
-## License
+## Scope and non-goals
 
-SPDX: `Apache-2.0` — declared in each member's `Cargo.toml`.
+- The `relayfold` crate has no request forwarding: no connection pool, no streaming bodies.
+- The latency estimate is a running mean. It is not a full Kalman filter.
+- Request affinity is by path, not by client IP.
+- It is not a drop-in replacement for nginx, HAProxy or Envoy.
+- No performance numbers are claimed here.
+
+## Licence
+
+Apache-2.0, declared in each member's `Cargo.toml`. See [`LICENSE`](LICENSE).
+
+## Attribution
+
+The relationship model follows the published Zanzibar paper from Google. The converters read nginx and HAProxy formats.
+
+## Security contact
+
+Report vulnerabilities privately through GitHub's "Report a vulnerability" form, or email security@webfold.ai. See [`SECURITY.md`](SECURITY.md). Do not open a public issue.
