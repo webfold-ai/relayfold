@@ -1,5 +1,7 @@
 # relayfold
 
+![relayfold](assets/social-card.png)
+
 A Rust workspace of building blocks for a reverse proxy: upstream selection with health checks, time-aware access relationships, a fleet control plane, a crash-isolated plugin protocol, config converters and a Helm chart.
 
 ## Status
