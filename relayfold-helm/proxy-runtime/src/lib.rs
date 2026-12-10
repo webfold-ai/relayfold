@@ -10,12 +10,28 @@
 //! `Response` are buffered), follows no redirects (they are passed through to the caller), and
 //! speaks HTTP/1.1 to upstreams only.
 
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use relayfold::{LoadBalance, Registry, Upstream};
 use servelet_client::Client;
-use servelet_core::{HeaderMap, Request, Response, StatusCode};
+use servelet_core::{HeaderMap, HeaderValue, Request, Response, StatusCode};
+
+mod trusted;
+
+pub use trusted::TrustedProxies;
+
+/// Headers that state who the client is: the proxy rewrites them from the socket, so a
+/// client-supplied copy is never forwarded.
+const FORWARDING_HEADERS: &[&str] = &[
+    "forwarded",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+    "x-forwarded-port",
+    "x-real-ip",
+];
 
 /// Headers that describe one connection, not the message (RFC 9110 §7.6.1), plus the framing
 /// headers servelet's wire writer sets itself.
@@ -80,6 +96,8 @@ pub struct Proxy {
     upstreams: Arc<Vec<Upstream>>,
     client: Client,
     timeout: Duration,
+    /// Peers allowed to set `X-Forwarded-For` themselves (empty = none).
+    trusted_proxies: TrustedProxies,
 }
 
 impl Proxy {
@@ -96,7 +114,15 @@ impl Proxy {
             upstreams: Arc::new(upstreams),
             client: Client::builder().redirect(false).build(),
             timeout: Duration::from_secs(30),
+            trusted_proxies: TrustedProxies::default(),
         }
+    }
+
+    /// Which peers may extend `X-Forwarded-For` instead of being replaced by it.
+    #[must_use]
+    pub fn with_trusted_proxies(mut self, trusted: TrustedProxies) -> Self {
+        self.trusted_proxies = trusted;
+        self
     }
 
     /// Per-request upstream timeout (default 30 s).
@@ -115,18 +141,33 @@ impl Proxy {
         let url = upstream.url_for(&path_and_query);
         let estimator = Arc::clone(estimator);
 
-        let mut headers = end_to_end_headers(req.headers());
+        // The client's forwarding headers never pass through: the chain is rebuilt below from
+        // the socket peer, and the client's value is kept only when that peer is trusted.
+        let mut headers = HeaderMap::new();
+        for (name, value) in end_to_end_headers(req.headers()).iter() {
+            if FORWARDING_HEADERS.contains(&name.to_ascii_lowercase().as_str()) {
+                continue;
+            }
+            headers.append(name, value.clone());
+        }
         if let Some(peer) = req.peer_addr() {
-            let ip = peer.ip().to_string();
-            let forwarded = match req
+            let ip: IpAddr = peer.ip();
+            let client_chain = req
                 .headers()
                 .get("x-forwarded-for")
                 .and_then(|v| v.to_str().ok())
-            {
-                Some(prior) => format!("{prior}, {ip}"),
-                None => ip,
+                .map(str::trim)
+                .filter(|v| !v.is_empty());
+            let forwarded = match client_chain {
+                Some(prior) if self.trusted_proxies.contains(ip) => format!("{prior}, {ip}"),
+                _ => ip.to_string(),
             };
-            headers.insert("x-forwarded-for", forwarded);
+            headers.insert(
+                "x-forwarded-for",
+                forwarded
+                    .parse::<HeaderValue>()
+                    .expect("an IP chain is a legal header value"),
+            );
         }
 
         let method = req.method().clone();
