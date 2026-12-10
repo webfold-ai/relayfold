@@ -23,6 +23,11 @@ upstream:
   port: 8081
   scheme: http
 
+# Comma-separated ip or ip/prefix of proxies whose X-Forwarded-For is believed and extended
+# (maps to the TRUSTED_PROXIES env var). Empty = trust nobody: the proxy always writes
+# X-Forwarded-For from the socket peer and drops whatever the client sent.
+trustedProxies: ""
+
 service:
   type: ClusterIP
   port: 8080

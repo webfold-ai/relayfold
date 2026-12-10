@@ -213,3 +213,62 @@ async fn headers_named_by_connection_are_not_forwarded_either_way() {
         "a request field named by Connection is dropped, the rest forwarded"
     );
 }
+
+/// An upstream that reports the forwarding headers it received.
+async fn forwarding_upstream() -> String {
+    let port = free_port();
+    let router = Router::new().fallback(|req: Request| async move {
+        let get = |name: &str| {
+            req.headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("-")
+                .to_string()
+        };
+        Response::ok(format!(
+            "xff={} xri={}",
+            get("x-forwarded-for"),
+            get("x-real-ip")
+        ))
+    });
+    serve_on(port, router).await;
+    format!("http://127.0.0.1:{port}")
+}
+
+#[tokio::test]
+async fn an_untrusted_peer_cannot_choose_its_forwarded_for() {
+    let upstream = forwarding_upstream().await;
+    let front = proxy_in_front(Proxy::new(LoadBalance::RoundRobin, &[upstream])).await;
+    let text = Client::new()
+        .request(Method::GET, &front)
+        .header("x-forwarded-for", "1.2.3.4")
+        .header("x-real-ip", "1.2.3.4")
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    // The proxy's peer is 127.0.0.1; the client's claimed addresses are dropped.
+    assert_eq!(text, "xff=127.0.0.1 xri=-");
+}
+
+#[tokio::test]
+async fn a_trusted_proxy_extends_the_chain() {
+    let upstream = forwarding_upstream().await;
+    let trusted = relayfold_proxy_runtime::TrustedProxies::parse("127.0.0.1").unwrap();
+    let front = proxy_in_front(
+        Proxy::new(LoadBalance::RoundRobin, &[upstream]).with_trusted_proxies(trusted),
+    )
+    .await;
+    let text = Client::new()
+        .request(Method::GET, &front)
+        .header("x-forwarded-for", "1.2.3.4")
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert_eq!(text, "xff=1.2.3.4, 127.0.0.1 xri=-");
+}

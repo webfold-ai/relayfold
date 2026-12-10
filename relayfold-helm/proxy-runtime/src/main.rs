@@ -4,12 +4,15 @@
 //! `/readyz` for Kubernetes probes, and a catch-all fallback that forwards everything else through
 //! `Proxy::handle` to the configured upstream pool (registered under the wildcard route `"*"`).
 //!
+//! `TRUSTED_PROXIES` (`10.0.0.0/8,192.168.1.5`; empty = trust nobody) decides whose
+//! `X-Forwarded-For` is believed; the header is otherwise always rebuilt from the socket peer.
+//!
 //! Config is env-var-only, on purpose: a container image's real config surface. No config file
 //! parser here — `relayfold-chart-tool` (this repo's sibling crate) is where YAML config gets
 //! parsed/validated, kept separate from this runtime binary.
 
 use relayfold::LoadBalance;
-use relayfold_proxy_runtime::Proxy;
+use relayfold_proxy_runtime::{Proxy, TrustedProxies};
 use servelet_core::{Request, Response};
 use servelet_router::Router;
 use std::env;
@@ -53,12 +56,16 @@ async fn reqwest_like_get(url: &str) -> Option<Vec<InstanceLite>> {
     )
 }
 
-fn build_pool(lb: LoadBalance, addrs: &[String]) -> (Proxy, tokio::task::JoinHandle<()>) {
+fn build_pool(
+    lb: LoadBalance,
+    addrs: &[String],
+    trusted: TrustedProxies,
+) -> (Proxy, tokio::task::JoinHandle<()>) {
     let hc_path = env_or("HEALTH_CHECK_PATH", "/healthz");
     let hc_secs: u64 = env_or("HEALTH_CHECK_INTERVAL_SECS", "10")
         .parse()
         .unwrap_or(10);
-    let proxy = Proxy::new(lb, addrs);
+    let proxy = Proxy::new(lb, addrs).with_trusted_proxies(trusted);
     let handle = proxy.spawn_health_checks(hc_path, std::time::Duration::from_secs(hc_secs.max(1)));
     (proxy, handle)
 }
@@ -137,7 +144,15 @@ async fn main() {
         upstream_addrs.push(format!("{upstream_scheme}://{host}:{port}"));
     }
 
-    let (proxy, mut health_handle) = build_pool(lb_algo, &upstream_addrs);
+    // Who may set X-Forwarded-For themselves. Empty (the default) trusts nobody: the proxy
+    // writes the header from the socket peer and drops whatever the client sent.
+    let trusted_proxies = match env::var("TRUSTED_PROXIES") {
+        Ok(spec) if !spec.trim().is_empty() => {
+            TrustedProxies::parse(&spec).unwrap_or_else(|e| panic!("TRUSTED_PROXIES: {e}"))
+        }
+        _ => TrustedProxies::default(),
+    };
+    let (proxy, mut health_handle) = build_pool(lb_algo, &upstream_addrs, trusted_proxies.clone());
     let shared: SharedProxy = Arc::new(RwLock::new(proxy));
     println!(
         "relayfold-proxy listening on {listen_addr} (tls: {}), lb {lb_algo:?} across {} upstream(s): {:?}",
@@ -183,7 +198,7 @@ async fn main() {
                 if sorted == cur_sorted {
                     continue;
                 }
-                let (proxy, handle) = build_pool(lb_algo, &sorted);
+                let (proxy, handle) = build_pool(lb_algo, &sorted, trusted_proxies.clone());
                 health_handle.abort();
                 *shared_refresher.write().unwrap() = proxy;
                 health_handle = handle;

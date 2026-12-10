@@ -37,6 +37,8 @@ spec:
               value: {{ .Values.upstream.scheme | quote }}
             - name: LOAD_BALANCE
               value: {{ .Values.loadBalance | quote }}
+            - name: TRUSTED_PROXIES
+              value: {{ .Values.trustedProxies | quote }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
