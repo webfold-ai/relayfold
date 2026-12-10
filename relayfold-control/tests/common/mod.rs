@@ -3,7 +3,9 @@
 #![allow(dead_code)]
 
 use relayfold_control::auth::{public_key_of, Signer};
-use relayfold_control::{router, serve_on, AppState, ControlConfig, ManualClock};
+use relayfold_control::{
+    router, serve_on, AddrPolicy, AppState, ControlConfig, IpNet, ManualClock,
+};
 use servelet_client::Client;
 use servelet_core::Response;
 use std::path::{Path, PathBuf};
@@ -47,11 +49,27 @@ pub fn tempdir(tag: &str) -> TempDir {
 }
 
 /// The three instance keys are enrolled; the admin key and `DK_OUTSIDER` are not.
+///
+/// The address policy is the harness's own explicit allowance: every server and mock instance
+/// in these tests is on loopback, which the shipped default refuses (that default has its own
+/// tests in `addr_policy.rs` and in the `addr` module).
 pub fn config() -> ControlConfig {
-    ControlConfig::new(DK_CONTROL, vec![public_key_of(DK_ADMIN)]).with_enrolled(vec![
-        public_key_of(DK_A),
-        public_key_of(DK_B),
-        public_key_of(DK_C),
+    let mut cfg =
+        ControlConfig::new(DK_CONTROL, vec![public_key_of(DK_ADMIN)]).with_enrolled(vec![
+            public_key_of(DK_A),
+            public_key_of(DK_B),
+            public_key_of(DK_C),
+        ]);
+    cfg.addr_policy = harness_addr_policy();
+    cfg
+}
+
+/// Allow loopback (every server and mock instance here) and the private range the randomized
+/// compaction histories register. An explicit allowlist, not the shipped default.
+pub fn harness_addr_policy() -> AddrPolicy {
+    AddrPolicy::from_networks([
+        IpNet::parse("127.0.0.0/8").expect("static network"),
+        IpNet::parse("10.0.0.0/8").expect("static network"),
     ])
 }
 
