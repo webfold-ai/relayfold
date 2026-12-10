@@ -9,9 +9,14 @@
 //! * `RELAYFOLD_TTL_SECS` — heartbeat TTL (default 30).
 //! * `RELAYFOLD_COMPACT_AFTER` — compact the durable log after this many appended records
 //!   (default 10000; `0` disables automatic compaction).
+//! * `RELAYFOLD_ALLOWED_INSTANCE_NETWORKS` — comma-separated CIDR networks (or single addresses)
+//!   a config push may be delivered to. Unset = everything except loopback, link-local,
+//!   unspecified, multicast, broadcast and the reserved `0/8` and `240/4` blocks. Set it to the
+//!   instances' own subnet to get an explicit allowlist; `127.0.0.0/8` is what a single-host or
+//!   test deployment needs.
 
 use relayfold_control::auth::{key_from_z32, Key};
-use relayfold_control::{AppState, ControlConfig, SystemClock};
+use relayfold_control::{AddrPolicy, AppState, ControlConfig, IpNet, SystemClock};
 use std::sync::Arc;
 
 fn invalid(msg: String) -> std::io::Error {
@@ -58,6 +63,21 @@ async fn main() -> std::io::Result<()> {
             .parse()
             .map_err(|_| invalid(format!("bad RELAYFOLD_COMPACT_AFTER {n:?}")))?;
         cfg.compact_after = (n > 0).then_some(n);
+    }
+    if let Ok(list) = std::env::var("RELAYFOLD_ALLOWED_INSTANCE_NETWORKS") {
+        let nets = list
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                IpNet::parse(s).ok_or_else(|| {
+                    invalid(format!(
+                        "bad network {s:?} in RELAYFOLD_ALLOWED_INSTANCE_NETWORKS (want e.g. 10.0.0.0/8)"
+                    ))
+                })
+            })
+            .collect::<std::io::Result<Vec<_>>>()?;
+        cfg.addr_policy = AddrPolicy::from_networks(nets);
     }
 
     let state = AppState::open(&data_dir, cfg, Arc::new(SystemClock))?;

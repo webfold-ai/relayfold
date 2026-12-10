@@ -40,6 +40,7 @@
 //! * No multi-tenant dashboards, canary/staged rollout, RBAC'd admin UI, or auto-discovery. What
 //!   an instance does with a verified config is the instance's job.
 
+pub mod addr;
 pub mod app;
 pub mod auth;
 pub mod clock;
@@ -54,6 +55,7 @@ pub mod plane;
 pub mod stages;
 pub mod store;
 
+pub use addr::{AddrError, AddrPolicy, IpNet};
 pub use app::{router, serve_on, AppState};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use plane::{ControlConfig, ControlError, ControlPlane};

@@ -23,6 +23,7 @@
 //! (`compaction::LossyFs`), then require the directory to open to exactly the pre-compaction
 //! state and to keep accepting durable writes.
 
+use crate::addr::{AddrPolicy, IpNet};
 use crate::auth::{key_to_z32, public_key_of, AuthHeaders, Key, RawAuth, SignedCall, Signer};
 use crate::clock::{Clock, ManualClock};
 use crate::compaction::LossyFs;
@@ -89,6 +90,8 @@ pub enum Property {
     CompactionKeepsAudit,
     CompactionKeepsReplayProtection,
     CompactionCrashSafe,
+    // Address policy (SSRF).
+    InternalAddressRejected,
 }
 
 #[derive(Clone, Debug)]
@@ -139,6 +142,12 @@ fn base_cfg() -> ControlConfig {
     cfg.skew_secs = SKEW;
     // Compaction is driven explicitly by the scenarios that probe it.
     cfg.compact_after = None;
+    // The checker's own instances are on loopback and RFC 1918 addresses; the scenarios that
+    // probe the refusal use addresses outside this allowlist.
+    cfg.addr_policy = AddrPolicy::from_networks([
+        IpNet::parse("127.0.0.0/8").expect("static network"),
+        IpNet::parse("10.0.0.0/8").expect("static network"),
+    ]);
     cfg
 }
 
@@ -1532,6 +1541,44 @@ fn crash_once(
     );
 }
 
+/// SSRF: `addr` is caller-supplied and an admin config push sends a request to it. An address
+/// aimed at an internal service must be refused when it is registered, and must not register.
+fn address_policy(stages: Stages, dir: &Path, rep: &mut Report) {
+    let Some(mut r) = rig(rep, stages, dir, "address-policy", base_cfg()) else {
+        return;
+    };
+    let a = Signer::from_dialkey(DK_A);
+    for addr in [
+        "http://169.254.169.254",
+        "http://[::1]:1",
+        "http://localhost:1",
+        "file:///etc/passwd",
+        "http://user:pw@127.0.0.1:1",
+    ] {
+        match r.register_at(&a, "internal", addr) {
+            Err(ControlError::BadRequest(_)) => {}
+            other => rep.fail(
+                Property::InternalAddressRejected,
+                format!(
+                    "register at {addr:?} was not refused as a bad request: {:?}",
+                    other.map(|_| ())
+                ),
+            ),
+        }
+    }
+    rep.ensure(
+        r.plane.bound_key("internal").is_none(),
+        Property::InternalAddressRejected,
+        "a refused address still registered the id",
+    );
+    let allowed = r.register_at(&a, "approved", "http://10.0.0.9:1");
+    rep.setup(
+        Property::ValidRequestAccepted,
+        "an allowed instance address",
+        allowed,
+    );
+}
+
 const SCENARIOS: &[Scenario] = &[
     valid_flow,
     unsigned,
@@ -1548,6 +1595,7 @@ const SCENARIOS: &[Scenario] = &[
     enrollment,
     empty_allowlist,
     signed_list,
+    address_policy,
     compaction_equivalence,
     compaction_crash,
 ];

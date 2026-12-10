@@ -10,6 +10,7 @@
 //! in memory* — so a storage error returns [`ControlError::Storage`] with the in-memory state
 //! untouched, and two callers racing to register the same id cannot both win.
 
+use crate::addr::AddrPolicy;
 use crate::auth::{key_to_z32, AuthError, Key, SignedCall, Signer, Verifier};
 use crate::clock::Clock;
 use crate::compaction::CompactionReport;
@@ -42,6 +43,9 @@ pub struct ControlConfig {
     /// Compact automatically once this many records have been appended since the last compaction.
     /// `None` = only on an explicit [`ControlPlane::compact`].
     pub compact_after: Option<u64>,
+    /// Where a config push may be delivered. Checked when an instance registers and again
+    /// before every delivery; see [`crate::addr`] and `RELAYFOLD_ALLOWED_INSTANCE_NETWORKS`.
+    pub addr_policy: AddrPolicy,
 }
 
 impl ControlConfig {
@@ -60,6 +64,7 @@ impl ControlConfig {
             skew_secs: 30,
             nonce_capacity: 4096,
             compact_after: Some(10_000),
+            addr_policy: AddrPolicy::new(),
         }
     }
 }
@@ -74,6 +79,7 @@ impl std::fmt::Debug for ControlConfig {
             .field("skew_secs", &self.skew_secs)
             .field("nonce_capacity", &self.nonce_capacity)
             .field("compact_after", &self.compact_after)
+            .field("addr_policy", &self.addr_policy)
             .finish()
     }
 }
@@ -155,6 +161,8 @@ pub struct ControlPlane {
     /// Log records appended since the last compaction (or found in the tail on open).
     tail_records: u64,
     compact_after: Option<u64>,
+    /// Where a delivery may go; see [`crate::addr`].
+    addr_policy: AddrPolicy,
     control: Signer,
     sink: Box<dyn RecordSink>,
     recovery: RecoveryReport,
@@ -245,6 +253,7 @@ impl ControlPlane {
             rejections: replayed.rejections,
             tail_records: replayed.tail_records,
             compact_after: cfg.compact_after,
+            addr_policy: cfg.addr_policy,
             control: Signer::from_dialkey(&cfg.control_dialkey),
             sink,
             recovery: replayed.recovery,
@@ -253,6 +262,11 @@ impl ControlPlane {
 
     pub fn config_version(&self) -> u64 {
         self.config_version
+    }
+
+    /// The instance-address policy deliveries are checked against (also at register time).
+    pub fn addr_policy(&self) -> &AddrPolicy {
+        &self.addr_policy
     }
 
     /// What opening the log found: `bytes_dropped > 0` means a torn tail was truncated.
@@ -387,6 +401,12 @@ impl ControlPlane {
             }
             None => true,
         };
+        // SSRF: `addr` is caller-supplied and an admin push will POST to it. Refused here on
+        // shape and on IP-literal/known-local host, and again at connect time (app.rs), which
+        // is where a name is actually resolved.
+        self.addr_policy
+            .check_static(&req.addr)
+            .map_err(|e| ControlError::BadRequest(e.as_str()))?;
         if needs_write {
             self.persist(&Record::Registered {
                 id: req.id.clone(),

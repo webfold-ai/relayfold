@@ -37,6 +37,9 @@ fn start(data_dir: &std::path::Path) -> (Running, String) {
         .env("RELAYFOLD_ENROLLED_KEYS", key_to_z32(&public_key_of(DK_A)))
         // Two records and the binary compacts on its own: the automatic path, in the real process.
         .env("RELAYFOLD_COMPACT_AFTER", "2")
+        // The instances registered below are on loopback, which the shipped default policy
+        // refuses; this is the explicit allowlist, parsed by the real binary's env handling.
+        .env("RELAYFOLD_ALLOWED_INSTANCE_NETWORKS", "127.0.0.0/8")
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()

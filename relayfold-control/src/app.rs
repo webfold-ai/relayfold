@@ -6,6 +6,7 @@
 //! [`crate::plane::NOT_ENROLLED`]), not the id's bound key, or not an admin → **403**; unknown id →
 //! 404; a storage failure → 500 with nothing applied.
 
+use crate::addr::{AddrError, AddrPolicy, Target};
 use crate::auth::{RawAuth, SignedCall, H_KEY, H_NONCE, H_SIGNATURE, H_TIMESTAMP};
 use crate::clock::Clock;
 use crate::dto::{
@@ -17,6 +18,7 @@ use crate::plane::{ControlConfig, ControlError, ControlPlane, PreparedPush};
 use crate::stages::Stages;
 use servelet_client::Client;
 use servelet_core::{Request, Response, StatusCode};
+use std::net::IpAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -62,7 +64,8 @@ impl OwnedCall {
 #[derive(Clone)]
 pub struct AppState {
     plane: Arc<Mutex<ControlPlane>>,
-    http: Client,
+    /// Copied out of the plane at construction; the same policy `register` enforces.
+    addr_policy: AddrPolicy,
 }
 
 impl AppState {
@@ -86,9 +89,10 @@ impl AppState {
     }
 
     pub fn from_plane(plane: ControlPlane) -> Self {
+        let addr_policy = plane.addr_policy().clone();
         AppState {
             plane: Arc::new(Mutex::new(plane)),
-            http: Client::new(),
+            addr_policy,
         }
     }
 
@@ -184,9 +188,39 @@ impl AppState {
 
         let mut results = Vec::with_capacity(deliveries.len());
         for d in deliveries {
-            let url = format!("{}/relayfold-control/config", d.addr);
-            let sent = self
-                .http
+            // SSRF: the address is instance-supplied and the registry is durable, so it is
+            // checked again here, resolved, immediately before the request. A refusal is a
+            // per-instance failure (the admin still gets the rest of the fleet) and never a
+            // request.
+            let (target, pinned) = match resolve_delivery(&self.addr_policy, &d.addr).await {
+                Ok(checked) => checked,
+                Err(e) => {
+                    eprintln!("relayfold-control: config delivery refused: {}", e.as_str());
+                    results.push(ConfigPushResult {
+                        id: d.id,
+                        ok: false,
+                        detail: e.as_str().to_string(),
+                        config_version: version,
+                    });
+                    continue;
+                }
+            };
+            let url = format!(
+                "{}{}/relayfold-control/config",
+                target.origin(),
+                target.path()
+            );
+            // The client is built per delivery so the connection goes to the address that was
+            // just approved, not to a second resolution that could answer differently (DNS
+            // rebinding), and so a redirect cannot lead the request somewhere unapproved.
+            let client = Client::builder()
+                .resolve(
+                    target.host(),
+                    std::net::SocketAddr::new(pinned, target.port()),
+                )
+                .redirect(false)
+                .build();
+            let sent = client
                 .post(&url)
                 .header("content-type", "application/json")
                 .body(d.body)
@@ -206,6 +240,24 @@ impl AppState {
         }
         Ok(results)
     }
+}
+
+/// Parse, resolve and check one instance address against `policy`, returning the target and
+/// the one address the delivery must connect to. Resolution happens here and not at register
+/// time because the control plane's critical section does no I/O.
+async fn resolve_delivery(policy: &AddrPolicy, addr: &str) -> Result<(Target, IpAddr), AddrError> {
+    let target = policy.check_static(addr)?;
+    let addrs: Vec<IpAddr> = match target.host().parse::<IpAddr>() {
+        Ok(ip) => vec![ip],
+        Err(_) => tokio::net::lookup_host((target.host(), target.port()))
+            .await
+            .map_err(|_| AddrError::Host)?
+            .map(|sa| sa.ip())
+            .collect(),
+    };
+    policy.check_resolved(&target, addrs.iter().copied())?;
+    let pinned = *addrs.first().ok_or(AddrError::Host)?;
+    Ok((target, pinned))
 }
 
 fn error_response(e: ControlError) -> Response {
