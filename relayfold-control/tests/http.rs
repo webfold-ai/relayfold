@@ -850,7 +850,7 @@ async fn get_instances_needs_a_signed_request_from_an_enrolled_key() {
         .signature;
     let mut rb = client.get(format!("{}/instances", s.base));
     for (n, v) in forged.pairs() {
-        rb = rb.header(n, v);
+        rb = rb.header(n, header_value(&v));
     }
     assert_eq!(rb.send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
 
@@ -858,7 +858,7 @@ async fn get_instances_needs_a_signed_request_from_an_enrolled_key() {
     let hb = a.sign_now("POST", "/heartbeat", b"{}", START);
     let mut rb = client.get(format!("{}/instances", s.base));
     for (n, v) in hb.pairs() {
-        rb = rb.header(n, v);
+        rb = rb.header(n, header_value(&v));
     }
     assert_eq!(rb.send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
 
@@ -874,7 +874,7 @@ async fn get_instances_needs_a_signed_request_from_an_enrolled_key() {
     let send = |h: [(&'static str, String); 4]| {
         let mut rb = client.get(format!("{}/instances", s.base));
         for (n, v) in h {
-            rb = rb.header(n, v);
+            rb = rb.header(n, header_value(&v));
         }
         rb.send()
     };

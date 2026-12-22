@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use relayfold::{LoadBalance, Registry, Upstream};
 use servelet_client::Client;
-use servelet_core::{HeaderMap, HeaderValue, Request, Response, StatusCode};
+use servelet_core::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode};
 
 mod trusted;
 
@@ -70,7 +70,9 @@ fn end_to_end_headers(src: &HeaderMap) -> HeaderMap {
         if HOP_BY_HOP.contains(&lower.as_str()) || nominated.contains(&lower) {
             continue;
         }
-        out.append(name, value.clone());
+        if let Ok(name) = name.parse::<HeaderName>() {
+            out.append(name, value.clone());
+        }
     }
     out
 }
@@ -144,11 +146,14 @@ impl Proxy {
         // The client's forwarding headers never pass through: the chain is rebuilt below from
         // the socket peer, and the client's value is kept only when that peer is trusted.
         let mut headers = HeaderMap::new();
-        for (name, value) in end_to_end_headers(req.headers()).iter() {
+        let end_to_end = end_to_end_headers(req.headers());
+        for (name, value) in end_to_end.iter() {
             if FORWARDING_HEADERS.contains(&name.to_ascii_lowercase().as_str()) {
                 continue;
             }
-            headers.append(name, value.clone());
+            if let Ok(name) = name.parse::<HeaderName>() {
+                headers.append(name, value.clone());
+            }
         }
         if let Some(peer) = req.peer_addr() {
             let ip: IpAddr = peer.ip();

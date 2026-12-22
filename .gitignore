@@ -1,4 +1,3 @@
 /target
-Cargo.lock
 relayfold/benchmarks/results/
 relayfold/benchmarks/__pycache__/

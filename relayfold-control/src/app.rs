@@ -17,7 +17,7 @@ use crate::json::Json;
 use crate::plane::{ControlConfig, ControlError, ControlPlane, PreparedPush};
 use crate::stages::Stages;
 use servelet_client::Client;
-use servelet_core::{Request, Response, StatusCode};
+use servelet_core::{HeaderValue, Request, Response, StatusCode};
 use std::net::IpAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -222,7 +222,7 @@ impl AppState {
                 .build();
             let sent = client
                 .post(&url)
-                .header("content-type", "application/json")
+                .header("content-type", HeaderValue::from_static("application/json"))
                 .body(d.body)
                 .send()
                 .await;
@@ -275,10 +275,15 @@ fn error_response(e: ControlError) -> Response {
         // the caller from the wire.
         ControlError::Storage(_) => (StatusCode::INTERNAL_SERVER_ERROR, "storage error".into()),
     };
-    let resp = Response::new(status, msg.into_bytes())
-        .with_header("content-type", "text/plain; charset=utf-8");
+    let resp = Response::new(status, msg.into_bytes()).with_header(
+        "content-type",
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
     if status == StatusCode::UNAUTHORIZED {
-        resp.with_header("www-authenticate", "relayfold-dialkey")
+        resp.with_header(
+            "www-authenticate",
+            HeaderValue::from_static("relayfold-dialkey"),
+        )
     } else {
         resp
     }
