@@ -268,7 +268,7 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "relayfold"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "transport",
  "wirefold",
@@ -276,7 +276,7 @@ dependencies = [
 
 [[package]]
 name = "relayfold-agents"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "tokio",
  "wirefold",
@@ -284,7 +284,7 @@ dependencies = [
 
 [[package]]
 name = "relayfold-bench"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "servelet-core",
  "servelet-h1",
@@ -294,14 +294,14 @@ dependencies = [
 
 [[package]]
 name = "relayfold-chart-tool"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "wirefold",
 ]
 
 [[package]]
 name = "relayfold-control"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "iotadb-log",
  "servelet-client",
@@ -315,14 +315,14 @@ dependencies = [
 
 [[package]]
 name = "relayfold-convert"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "wirefold",
 ]
 
 [[package]]
 name = "relayfold-proxy-runtime"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "relayfold",
  "serde",
