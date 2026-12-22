@@ -7,7 +7,7 @@ use relayfold_control::{
     router, serve_on, AddrPolicy, AppState, ControlConfig, IpNet, ManualClock,
 };
 use servelet_client::Client;
-use servelet_core::Response;
+use servelet_core::{HeaderValue, Response};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -126,7 +126,7 @@ impl Signed {
             .post(format!("{base}{}", self.path))
             .body(self.body.clone());
         for (name, value) in &self.headers {
-            rb = rb.header(*name, value.clone());
+            rb = rb.header(*name, header_value(value));
         }
         rb.send().await.expect("request must complete")
     }
@@ -152,9 +152,15 @@ pub async fn get_signed_instances(
 ) -> Response {
     let mut rb = client.get(format!("{base}/instances"));
     for (name, value) in signer.sign_now("GET", "/instances", b"", ts).pairs() {
-        rb = rb.header(name, value);
+        rb = rb.header(name, header_value(&value));
     }
     rb.send().await.expect("request must complete")
+}
+
+/// A signed pair's value as a `HeaderValue`: servelet v0.1.1 keeps only the fallible
+/// `TryFrom<&str>` / `TryFrom<String>` conversions.
+pub fn header_value(v: &str) -> HeaderValue {
+    HeaderValue::try_from(v).expect("a signed header value is valid")
 }
 
 pub fn register_body(id: &str, addr: &str) -> String {

@@ -32,11 +32,11 @@ wildcards = "deny"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-# Git dependencies are pinned by rev in each member's Cargo.toml.
+# Git dependencies are pinned by tag in each member's Cargo.toml.
 allow-git = [
     "https://github.com/webfold-ai/wirefold",
     "https://github.com/webfold-ai/apeiron",
     "https://github.com/webfold-ai/iotadb",
-    "https://github.com/Ptyktos/servelet",
-    "https://github.com/Ptyktos/transport",
+    "https://github.com/webfold-ai/servelet",
+    "https://github.com/webfold-ai/transport",
 ]

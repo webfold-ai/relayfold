@@ -62,5 +62,8 @@ pub fn json_array<T: wirefold::codec::syntax::AsTerm>(items: &[T]) -> servelet_c
             .collect(),
     );
     let body = render_surface(&term, Surface::Json);
-    servelet_core::Response::ok(body.into_bytes()).with_header("content-type", "application/json")
+    servelet_core::Response::ok(body.into_bytes()).with_header(
+        "content-type",
+        servelet_core::HeaderValue::from_static("application/json"),
+    )
 }

@@ -6,7 +6,7 @@ use std::time::Duration;
 use relayfold::LoadBalance;
 use relayfold_proxy_runtime::Proxy;
 use servelet_client::Client;
-use servelet_core::{Method, Request, Response, StatusCode};
+use servelet_core::{HeaderValue, Method, Request, Response, StatusCode};
 use servelet_router::Router;
 
 fn free_port() -> u16 {
@@ -75,7 +75,8 @@ async fn forwards_method_path_query_headers_and_body_and_returns_status_and_head
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("-"),
         );
-        Response::new(StatusCode::from_u16(201).unwrap(), seen).with_header("x-upstream", "yes")
+        Response::new(StatusCode::from_u16(201).unwrap(), seen)
+            .with_header("x-upstream", HeaderValue::from_static("yes"))
     });
     serve_on(port, router).await;
 
@@ -87,7 +88,7 @@ async fn forwards_method_path_query_headers_and_body_and_returns_status_and_head
 
     let resp = Client::new()
         .request(Method::POST, format!("{front}/a/b?q=1&r=two"))
-        .header("x-test", "hello")
+        .header("x-test", HeaderValue::from_static("hello"))
         .body("payload")
         .send()
         .await
@@ -180,9 +181,9 @@ async fn headers_named_by_connection_are_not_forwarded_either_way() {
         };
         let seen = format!("local={} keep={}", h("x-session-state"), h("x-keep"));
         Response::ok(seen)
-            .with_header("connection", "X-Up-Local")
-            .with_header("x-up-local", "secret")
-            .with_header("x-up-keep", "yes")
+            .with_header("connection", HeaderValue::from_static("X-Up-Local"))
+            .with_header("x-up-local", HeaderValue::from_static("secret"))
+            .with_header("x-up-keep", HeaderValue::from_static("yes"))
     });
     serve_on(port, router).await;
     let front = proxy_in_front(Proxy::new(
@@ -193,9 +194,9 @@ async fn headers_named_by_connection_are_not_forwarded_either_way() {
 
     let resp = Client::new()
         .get(format!("{front}/x"))
-        .header("connection", "x-session-state")
-        .header("x-session-state", "abc")
-        .header("x-keep", "yes")
+        .header("connection", HeaderValue::from_static("x-session-state"))
+        .header("x-session-state", HeaderValue::from_static("abc"))
+        .header("x-keep", HeaderValue::from_static("yes"))
         .send()
         .await
         .unwrap();
@@ -241,8 +242,8 @@ async fn an_untrusted_peer_cannot_choose_its_forwarded_for() {
     let front = proxy_in_front(Proxy::new(LoadBalance::RoundRobin, &[upstream])).await;
     let text = Client::new()
         .request(Method::GET, &front)
-        .header("x-forwarded-for", "1.2.3.4")
-        .header("x-real-ip", "1.2.3.4")
+        .header("x-forwarded-for", HeaderValue::from_static("1.2.3.4"))
+        .header("x-real-ip", HeaderValue::from_static("1.2.3.4"))
         .send()
         .await
         .unwrap()
@@ -263,7 +264,7 @@ async fn a_trusted_proxy_extends_the_chain() {
     .await;
     let text = Client::new()
         .request(Method::GET, &front)
-        .header("x-forwarded-for", "1.2.3.4")
+        .header("x-forwarded-for", HeaderValue::from_static("1.2.3.4"))
         .send()
         .await
         .unwrap()

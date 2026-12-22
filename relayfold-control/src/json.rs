@@ -19,7 +19,7 @@
 
 use std::fmt;
 
-use servelet_core::{Request, Response, StatusCode};
+use servelet_core::{HeaderValue, Request, Response, StatusCode};
 use wirefold::codec::syntax::{AsTerm, Surface, SyntaxTerm as Term};
 
 /// A JSON body, typed. `Json<T>(T)` mirrors actix's `web::Json<T>` so handler code ports by
@@ -48,8 +48,10 @@ impl std::error::Error for JsonError {}
 impl JsonError {
     /// The response a failed extraction should become.
     pub fn into_response(self) -> Response {
-        Response::new(StatusCode::BAD_REQUEST, self.0.into_bytes())
-            .with_header("content-type", "text/plain; charset=utf-8")
+        Response::new(StatusCode::BAD_REQUEST, self.0.into_bytes()).with_header(
+            "content-type",
+            HeaderValue::from_static("text/plain; charset=utf-8"),
+        )
     }
 }
 
@@ -80,7 +82,8 @@ impl<T: AsTerm> Json<T> {
 
     /// Serialize as a JSON response with the right Content-Type.
     pub fn into_response(self) -> Response {
-        Response::new(StatusCode::OK, self.encode()).with_header("content-type", "application/json")
+        Response::new(StatusCode::OK, self.encode())
+            .with_header("content-type", HeaderValue::from_static("application/json"))
     }
 
     /// Unwrap to the inner `T`, matching `web::Json<T>::into_inner()`.
