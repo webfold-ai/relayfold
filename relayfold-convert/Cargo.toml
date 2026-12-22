@@ -1,9 +1,9 @@
 [package]
 name = "relayfold-convert"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 description = "Convert a real, bounded subset of nginx and HAProxy configs into relayfold's own YAML route format — the zentinel-convert gap, filled honestly (two real parsers, not six fake ones)"
-license = "Apache-2.0"
+license.workspace = true
 
 [dependencies]
 # `codec` for SyntaxTerm/Surface::Yaml (the config format — see the module doc for why not

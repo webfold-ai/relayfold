@@ -1,9 +1,9 @@
 [package]
 name = "relayfold-proxy-runtime"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 description = "Minimal standalone reverse-proxy binary: servelet's Router and client forwarding through relayfold's load-balancing registry, built so relayfold-helm's chart has something real to deploy."
-license = "Apache-2.0"
+license.workspace = true
 
 [lib]
 name = "relayfold_proxy_runtime"
