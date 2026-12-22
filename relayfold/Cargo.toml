@@ -1,9 +1,9 @@
 [package]
 name = "relayfold"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 description = "Zanzibar-style temporal relationships + Pingora-shaped load-balancing/health core, extracted for real out of bedrock's native_lib.rs"
-license = "Apache-2.0"
+license.workspace = true
 
 [dependencies]
 # The load-balancing selection logic lives in transport (one home); this crate re-exports it. The

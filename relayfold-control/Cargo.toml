@@ -1,9 +1,9 @@
 [package]
 name = "relayfold-control"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 description = "A fleet-management control plane for relayfold-based proxy instances: dialkey-signed registry, heartbeat expiry, signed config push, durable append log — built on servelet + iotadb-log, not Elixir/Phoenix"
-license = "Apache-2.0"
+license.workspace = true
 
 [dependencies]
 wirefold = { version = "0.2.1", git = "https://github.com/webfold-ai/wirefold", tag = "v0.2.1", default-features = false, features = ["codec", "derive"] }

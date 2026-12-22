@@ -1,9 +1,9 @@
 [package]
 name = "relayfold-agents"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 description = "A real, crash-isolated external agent protocol + Rust SDK for relayfold-based proxies — the piece zentinel's agent-protocol/agent-rust-sdk cover, ported as an original implementation (not their code) since our proxy shape differs"
-license = "Apache-2.0"
+license.workspace = true
 
 [dependencies]
 # `codec` for SyntaxTerm/Surface::Json (the wire format — see WHY-NOT-SERDE_JSON in lib.rs).
